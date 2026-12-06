@@ -4,7 +4,11 @@
 
 Phoebe tracks about 16,800 active satellites live on a 3D globe and tells you when the bright ones (the ISS, China's Tiangong station, Hubble) will be visible from your city. Visible means the satellite is sunlit while your sky is dark. It rates each pass good, fair or poor from the cloud forecast. Ask Phoebe, an AI assistant, answers plain-English questions by calling Phoebe's own APIs as tools, and every time and number in its answer is checked against the tool data before it's shown.
 
-**Live:** [phoebe.garickm.com](https://phoebe.garickm.com) · [Tonight](https://phoebe.garickm.com/tonight/) · [About](https://phoebe.garickm.com/about/) · API: [`/api/satellites/?search=ISS`](https://phoebe-api.garickm.com/api/satellites/?search=ISS)
+> **▶ [Watch the demo](https://youtu.be/m_0HivByUXs)**
+>
+> Phoebe ran live on AWS from October to December 2026. The hosted version is now offline to keep costs at $0, but you can still [run the whole app on your own computer](#run-it-locally).
+
+By **Garick Mendez** · Portfolio: [garickm.com](https://garickm.com)
 
 Next.js · TypeScript · satellite.js · Django REST Framework · skyfield · PostgreSQL · Docker · AWS (EC2, Amplify, ECR, SSM, S3, CloudWatch) · GitHub Actions · Claude API
 
@@ -30,25 +34,25 @@ Next.js · TypeScript · satellite.js · Django REST Framework · skyfield · Po
 
 ## Measured numbers
 
-All measured on the live system or in its test suites. Dates are when each was measured.
+All measured on the live system (October–November 2026) or in its test suites.
 
 | What | Result |
 |---|---|
 | Pass predictions vs [Heavens-Above](https://www.heavens-above.com/) (Chicago, Oct 20–26) | The same **11 visible ISS passes**, and **33 of 33** timed points (appears, highest, disappears) **within 2 s**, with matching compass directions |
 | Visibility through the whole pass vs only at its peak (ISS, world grid, 1 week) | A peak-only check would have hidden **46%** of the passes that have a visible part |
 | Browser (satellite.js) vs server (skyfield) positions, committed test | **26–44 m** apart on the ground, altitude identical (the gap is UT1−UTC) |
-| Ask Phoebe evaluation, 20 questions, re-scored in CI on every PR | **Sonnet 5.5: 19/20 (95%)**; Opus 5.5: 17/20 on the same questions. Production uses Sonnet |
+| Ask Phoebe evaluation, 20 questions, re-scored in CI on every PR | **Sonnet 5.5: 19/20 (95%)**; Opus 5.5: 17/20 on the same questions. Production used Sonnet |
 | Answer verification (`verifyAnswer()`) | **10 of 10** deliberately wrong answers caught (a time 1 minute off, a wrong weekday, a borrowed duration, …) |
 | Tests run before every merge (Oct 22) | **252 pytest, 270 Vitest, 15 Playwright**; CI takes about 46 s |
 | Lighthouse, Tonight, PageSpeed Insights mobile (Oct 26) | **100 / 100 / 100 / 100** (Performance, Accessibility, Best Practices, SEO); LCP 1.7 s on Slow 4G |
 | Accessibility (WAVE, live site, Oct 26) | **0 errors and 0 contrast errors** on Globe, Tonight, About and the answered Ask Phoebe drawer; keyboard-only main flow and VoiceOver checked |
 | Globe data | One request, **989 KB** compressed for about 16,700 satellites. SGP4 runs in a Web Worker, so the page spends about **1 ms** per update |
 | Backups | Daily to S3; a restore was tested end to end, and row counts matched production exactly |
-| Hosting cost | About **$12 a month** estimated at list prices (one t4g.micro, its IPv4 address, disk, Amplify) |
+| Hosting cost | About **$12 a month** while live (one t4g.micro, its IPv4 address, disk, Amplify; AWS Budgets' November forecast: $12.03). **$0** since the shutdown in December 2026 |
 
 ## Architecture
 
-The browser animates the satellites, and the server does the accuracy-critical work. Streaming thousands of positions a second from a server would waste bandwidth, so the browser downloads each satellite's orbital elements once and runs SGP4 itself in a Web Worker. Django handles everything that has to be right: the daily data pipeline, pass predictions with visibility, search and Ask Phoebe. SGP4 runs in two places, so a committed test checks that the two sides agree.
+This is how Phoebe ran in production. The browser animates the satellites, and the server does the accuracy-critical work. Streaming thousands of positions a second from a server would waste bandwidth, so the browser downloads each satellite's orbital elements once and runs SGP4 itself in a Web Worker. Django handles everything that has to be right: the daily data pipeline, pass predictions with visibility, search and Ask Phoebe. SGP4 runs in two places, so a committed test checks that the two sides agree.
 
 ```mermaid
 flowchart LR
@@ -86,7 +90,7 @@ flowchart LR
 
 ### Deploys
 
-Every pull request runs both CI jobs, and `main` only accepts a squash merge once they're green. A merge then deploys with no manual steps. No AWS keys are stored anywhere, and the server has no SSH port.
+Every pull request runs both CI jobs, and `main` only accepts a squash merge once they're green. While Phoebe was live, a merge then deployed with no manual steps. No AWS keys were stored anywhere, and the server had no SSH port. (Since the shutdown, the Deploy workflow is disabled; CI still runs on every pull request.)
 
 ```mermaid
 flowchart LR
@@ -130,52 +134,68 @@ Each decision was made with the alternatives written down. These are the highlig
 
 Security is covered in the threat model, [docs/security.md](docs/security.md).
 
-## Run the back end locally
+## Run it locally
 
-**You need:** Git and Docker Desktop (with Docker Compose v2). Python is optional, because everything runs in containers.
+The whole app (Globe, Tonight and Ask Phoebe) runs on your own computer: the back end in Docker, the front end with Node. It takes about 10 minutes the first time.
 
-1. **Clone and create your settings file.** `.env` holds secrets and is gitignored. Never commit it.
-   ```
-   git clone https://github.com/garick-git/phoebe.git && cd phoebe
-   cp .env.example .env
-   ```
-   In `.env`, replace both `change-me` values (`DJANGO_SECRET_KEY` and `POSTGRES_PASSWORD`) with random strings, for example from `openssl rand -hex 32`. The app refuses to start if a required secret is missing.
+**You need:**
+- **Git**
+- **Docker Desktop** (with Docker Compose v2). Python is optional, because the back end runs in containers.
+- **Node 24.** The version is pinned in `frontend/.nvmrc`; with [nvm](https://github.com/nvm-sh/nvm), `nvm use` in `frontend/` picks it up.
+- **Optional, for Ask Phoebe only:** a Claude API key from the [Claude Console](https://platform.claude.com/settings/keys). Each question costs a few cents. Everything else works without one.
 
-2. **Start the stack** (Postgres 18 and Django's development server). Leave this running in its own terminal tab; its logs stream there.
-   ```
-   docker compose up --build
-   ```
-   Use `--build` the first time and after `requirements.txt` or the `Dockerfile` changes; otherwise plain `docker compose up`.
+### 1. Clone and create your settings file
 
-3. **Create the tables and an admin login** (in a second tab):
-   ```
-   docker compose exec web python manage.py migrate
-   docker compose exec web python manage.py createsuperuser
-   ```
+`.env` holds secrets and is gitignored. Never commit it.
 
-4. **Load satellite data** from CelesTrak's active-satellites feed:
-   ```
-   docker compose exec web python manage.py ingest_satellites
-   ```
-   CelesTrak asks for no more than a few downloads a day. For repeated local runs, keep a saved copy of the feed (OMM JSON) in `data/` (gitignored) and load that instead:
-   ```
-   docker compose exec web python manage.py ingest_satellites --file data/active.json
-   ```
+```
+git clone https://github.com/garick-git/phoebe.git && cd phoebe
+cp .env.example .env
+```
 
-5. **Try it:**
-   - Admin: http://127.0.0.1:8000/admin/
-   - Search: http://127.0.0.1:8000/api/satellites/?search=ISS
-   - Detail: http://127.0.0.1:8000/api/satellites/25544/
-   - Current position: http://127.0.0.1:8000/api/satellites/25544/position/
-   - Upcoming passes over a place (rise, peak and set above 10°, plus whether each pass is visible: satellite sunlit and Sun below −6°, with when it appears, its highest visible point and when it disappears, or why not; `lat` and `lon` required and rounded to 2 decimals, `days` 1–7, default 7): http://127.0.0.1:8000/api/satellites/25544/passes/?lat=30.27&lon=-97.74&days=7
-   - Globe data (newest orbital elements for every current satellite, one unpaginated list): http://127.0.0.1:8000/api/satellites/elements/
-   - Ask Phoebe (POST JSON; answers 503 "not switched on" unless `ANTHROPIC_API_KEY` is set in `.env`): `curl -s -X POST http://127.0.0.1:8000/api/ask/ -H "Content-Type: application/json" -d '{"question": "When can I see the ISS from Austin this week?"}' | python3 -m json.tool`
+In `.env`:
+- Replace both `change-me` values (`DJANGO_SECRET_KEY` and `POSTGRES_PASSWORD`) with random strings, for example from `openssl rand -hex 32`. The app refuses to start if a required secret is missing.
+- Add `DJANGO_CORS_ALLOWED_ORIGINS=http://localhost:3000`, so the front end is allowed to call your local API.
+- **Optional:** set `ANTHROPIC_API_KEY` to your own key to switch on Ask Phoebe.
 
-   The API is read-only and rate limited (60 requests a minute per client; Ask Phoebe also 5 a minute and 20 a day), locally too.
+### 2. Start the back end
 
-## Run the front end locally
+This starts Postgres 18 and Django's development server. Leave it running in its own terminal tab; its logs stream there.
 
-**You need:** Node 24 (the version is pinned in `frontend/.nvmrc`; with nvm, run `nvm use` in `frontend/`).
+```
+docker compose up --build
+```
+
+Use `--build` the first time and after `requirements.txt` or the `Dockerfile` changes; otherwise plain `docker compose up`. Containers read `.env` only when they're created, so after changing `.env`, stop the stack with Ctrl+C and run `docker compose up` again.
+
+### 3. Create the tables and an admin login
+
+In a second terminal tab:
+
+```
+docker compose exec web python manage.py migrate
+docker compose exec web python manage.py createsuperuser
+```
+
+### 4. Load satellite data
+
+This downloads CelesTrak's active-satellites feed (about 16,800 satellites):
+
+```
+docker compose exec web python manage.py ingest_satellites
+```
+
+CelesTrak asks for no more than a few downloads a day. For repeated local runs, keep a saved copy of the feed (OMM JSON) in `data/` (gitignored) and load that instead:
+
+```
+docker compose exec web python manage.py ingest_satellites --file data/active.json
+```
+
+Orbital elements go stale after a few days, so run the ingest again if pass times start to drift.
+
+### 5. Start the front end
+
+In a third terminal tab:
 
 ```
 cd frontend
@@ -184,9 +204,28 @@ npm ci
 npm run dev
 ```
 
-The app runs at http://localhost:3000 and calls the local API at http://127.0.0.1:8000, so for that to work, add `DJANGO_CORS_ALLOWED_ORIGINS=http://localhost:3000` to `.env` and keep the back end running. Other commands: `npm run build` (static export into `frontend/out/`; it calls the production API), `npm run lint`.
+Open **http://localhost:3000**. The dev server calls your local API at http://127.0.0.1:8000, so keep the back end from step 2 running.
 
-The front end is a Next.js static export: `next build` writes plain HTML, CSS and JavaScript, and no Next.js server runs in production. Everything dynamic comes from the Django API, called from the browser.
+**Things to try:**
+- **Globe:** search "ISS" and click it to see its orbit.
+- **Tonight:** pick a city, for example Chicago, to see the week's visible passes and their cloud ratings.
+- **Ask Phoebe** (needs `ANTHROPIC_API_KEY`): "When can I see the ISS from Chicago this week?" Without a key, it answers that it isn't switched on.
+
+### The API on its own
+
+- Admin: http://127.0.0.1:8000/admin/
+- Search: http://127.0.0.1:8000/api/satellites/?search=ISS
+- Detail: http://127.0.0.1:8000/api/satellites/25544/
+- Current position: http://127.0.0.1:8000/api/satellites/25544/position/
+- Upcoming passes over a place (rise, peak and set above 10°, plus whether each pass is visible: satellite sunlit and Sun below −6°, with when it appears, its highest visible point and when it disappears, or why not; `lat` and `lon` required and rounded to 2 decimals, `days` 1–7, default 7): http://127.0.0.1:8000/api/satellites/25544/passes/?lat=30.27&lon=-97.74&days=7
+- Globe data (newest orbital elements for every current satellite, one unpaginated list): http://127.0.0.1:8000/api/satellites/elements/
+- Ask Phoebe (POST JSON; answers 503 "not switched on" unless `ANTHROPIC_API_KEY` is set in `.env`): `curl -s -X POST http://127.0.0.1:8000/api/ask/ -H "Content-Type: application/json" -d '{"question": "When can I see the ISS from Austin this week?"}' | python3 -m json.tool`
+
+The API is read-only and rate limited (60 requests a minute per client; Ask Phoebe also 5 a minute and 20 a day), locally too.
+
+### About production builds
+
+The front end is a Next.js static export: `npm run build` writes plain HTML, CSS and JavaScript into `frontend/out/`, and no Next.js server runs in production. Everything dynamic comes from the Django API, called from the browser. By default a build points at the old production API, which is offline, so use `npm run dev` to run the app. To point a build at your local API instead, set the address when you build: `NEXT_PUBLIC_API_BASE_URL=http://127.0.0.1:8000 npm run build`. `npm run lint` runs the linter.
 
 ## Tests
 
@@ -202,9 +241,8 @@ pytest-django creates a separate test database for each run, so tests never touc
 
 - Never run `docker compose down -v`: `-v` deletes the database volume.
 - If `docker compose exec` says `service "web" is not running`, start the stack first (step 2).
-- The production server uses `compose.prod.yaml` (Caddy, Gunicorn, Postgres), not `compose.yaml`. See [docs/operations.md](docs/operations.md).
-- The front end is hosted on AWS Amplify; see [docs/operations.md](docs/operations.md#front-end-hosting-aws-amplify).
+- In production, the server used `compose.prod.yaml` (Caddy, Gunicorn, Postgres), not `compose.yaml`, and the front end was hosted on AWS Amplify. The runbook is kept in [docs/operations.md](docs/operations.md) as a record of how it ran.
 
 ## Data sources and credits
 
-Orbital data from [CelesTrak](https://celestrak.org/). Weather and city search from [Open-Meteo](https://open-meteo.com/) (city data from GeoNames, CC BY 4.0). The Earth texture comes from the [three-globe](https://github.com/vasturiano/three-globe) project (MIT). Full credits are on the [About page](https://phoebe.garickm.com/about/).
+Orbital data from [CelesTrak](https://celestrak.org/). Weather and city search from [Open-Meteo](https://open-meteo.com/) (city data from GeoNames, CC BY 4.0). The Earth texture comes from the [three-globe](https://github.com/vasturiano/three-globe) project (MIT). Full credits are on the app's About page.
